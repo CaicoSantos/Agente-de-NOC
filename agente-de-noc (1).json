@@ -1,0 +1,191 @@
+{
+  "name": "agente-de-noc",
+  "nodes": [
+    {
+      "parameters": {
+        "httpMethod": "POST",
+        "path": "f4637b34-9b65-48c5-bab1-484757e5de44",
+        "options": {}
+      },
+      "type": "n8n-nodes-base.webhook",
+      "typeVersion": 2.3,
+      "position": [
+        0,
+        0
+      ],
+      "id": "4468ad15-2cb5-4902-96b2-28634ccc4f2c",
+      "name": "Webhook",
+      "webhookId": "f4637b34-9b65-48c5-bab1-484757e5de44"
+    },
+    {
+      "parameters": {
+        "promptType": "define",
+        "text": "=Você é um analista de NOC. Analise este alerta e responda só com JSON puro, sem ```json e sem markdown:\nAtivo: {{ $json.body.ativo }}\nCategoria: {{ $json.body.categoria }}\nMensagem: {{ $json.body.mensagem }}\n\nClassifique a severidade em P1, P2, P3 ou P4, sugira a causa provável e o próximo passo em uma frase cada.\nFormato: {\"severidade\":\"\",\"causa_provavel\":\"\",\"proximo_passo\":\"\"}",
+        "batching": {}
+      },
+      "type": "@n8n/n8n-nodes-langchain.chainLlm",
+      "typeVersion": 1.9,
+      "position": [
+        256,
+        0
+      ],
+      "id": "d4815714-9204-46f5-a854-e3aa4174cab5",
+      "name": "Basic LLM Chain"
+    },
+    {
+      "parameters": {
+        "modelName": "models/gemini-3.5-flash-lite",
+        "options": {}
+      },
+      "type": "@n8n/n8n-nodes-langchain.lmChatGoogleGemini",
+      "typeVersion": 1.2,
+      "position": [
+        256,
+        208
+      ],
+      "id": "4e959b08-42f6-4ff4-936c-4dc3cb528d20",
+      "name": "Google Gemini Chat Model",
+      "credentials": {
+        "googlePalmApi": {
+          "id": "fQIbIDYJCrrWnzO8",
+          "name": "Google Gemini(PaLM) Api account"
+        }
+      }
+    },
+    {
+      "parameters": {
+        "tableId": "incidentes",
+        "fieldsUi": {
+          "fieldValues": [
+            {
+              "fieldId": "ticket_id",
+              "fieldValue": "={{ $('Webhook').item.json.body.ticket_id }}"
+            },
+            {
+              "fieldId": "ativo",
+              "fieldValue": "={{ $('Webhook').item.json.body.ativo }}"
+            },
+            {
+              "fieldId": "categoria",
+              "fieldValue": "={{ $('Webhook').item.json.body.categoria }}"
+            },
+            {
+              "fieldId": "status",
+              "fieldValue": "Aberto"
+            },
+            {
+              "fieldId": "severidade",
+              "fieldValue": "={{ JSON.parse($json.text.replace(/```json/g, '').replace(/```/g, '').trim()).severidade }}"
+            },
+            {
+              "fieldId": "causa_raiz",
+              "fieldValue": "={{ JSON.parse($json.text.replace(/```json/g, '').replace(/```/g, '').trim()).causa_provavel }}"
+            },
+            {
+              "fieldId": "proximo_passo",
+              "fieldValue": "={{ JSON.parse($json.text.replace(/```json/g, '').replace(/```/g, '').trim()).proximo_passo }}"
+            }
+          ]
+        }
+      },
+      "type": "n8n-nodes-base.supabase",
+      "typeVersion": 1,
+      "position": [
+        608,
+        0
+      ],
+      "id": "140f0027-b35c-49ac-97db-35c6f1221482",
+      "name": "Create a row",
+      "credentials": {
+        "supabaseApi": {
+          "id": "vMlB8yqTAOuwqRUS",
+          "name": "Supabase account 2"
+        }
+      }
+    },
+    {
+      "parameters": {
+        "chatId": "9251686189",
+        "text": "=<b>🚨 Novo incidente {{ $json.ticket_id }}</b>\n\n<b>Ativo:</b> {{ $json.ativo }}\n<b>Severidade:</b> {{ $json.severidade }}\n<b>Categoria:</b> {{ $json.categoria }}\n\n<b>Causa provável:</b>\n{{ $json.causa_raiz }}\n\n<b>Próximo passo:</b>\n{{ $json.proximo_passo }}",
+        "additionalFields": {
+          "parse_mode": "HTML"
+        }
+      },
+      "type": "n8n-nodes-base.telegram",
+      "typeVersion": 1.2,
+      "position": [
+        832,
+        0
+      ],
+      "id": "d9877eca-d6ff-4a3e-aa98-a34dbdd3201f",
+      "name": "Send a text message",
+      "webhookId": "68d299cb-cf92-4eeb-80fd-1909c90a0e52",
+      "credentials": {
+        "telegramApi": {
+          "id": "DlhSgtOMVIGRmAUl",
+          "name": "Telegram account"
+        }
+      }
+    }
+  ],
+  "pinData": {},
+  "connections": {
+    "Google Gemini Chat Model": {
+      "ai_languageModel": [
+        [
+          {
+            "node": "Basic LLM Chain",
+            "type": "ai_languageModel",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Webhook": {
+      "main": [
+        [
+          {
+            "node": "Basic LLM Chain",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Basic LLM Chain": {
+      "main": [
+        [
+          {
+            "node": "Create a row",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Create a row": {
+      "main": [
+        [
+          {
+            "node": "Send a text message",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    }
+  },
+  "active": false,
+  "settings": {
+    "executionOrder": "v1",
+    "binaryMode": "separate"
+  },
+  "versionId": "e69eeab6-25ed-4efa-b57c-a67ac6ca2eb6",
+  "meta": {
+    "templateCredsSetupCompleted": true,
+    "instanceId": "1432f1744d77810cfa7df4c88ddef70cfd45cf85db11822ab2eac22822b57efb"
+  },
+  "nodeGroups": [],
+  "id": "jEkpDDx6TUAeRwJz",
+  "tags": []
+}
