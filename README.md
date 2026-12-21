@@ -1,87 +1,152 @@
 # Agente de NOC com IA (AIOps)
 
-Agente de automação que recebe alertas de incidentes por webhook, usa inteligência artificial para classificar a severidade, indicar a causa provável e sugerir o próximo passo, salva o incidente em um banco de dados e avisa a equipe pelo Telegram.
+Agente de automação que recebe alertas de NOC (Network Operations Center) por webhook, consulta o histórico de incidentes, classifica cada alerta com inteligência artificial usando esse contexto, salva o registro no banco de dados e avisa a equipe no Telegram — sem triagem manual.
 
-Projeto pessoal de portfólio, construído para aplicar IA e automação (AIOps) a um problema real de operações: reduzir o tempo entre o alerta chegar e a equipe saber o que fazer com ele.
+Projeto de portfólio construído para aplicar, na prática, AIOps: automação de operações de TI com IA generativa, integração de APIs e banco de dados.
+
+Repositório: [github.com/CaicoSantos/Agente-de-NOC](https://github.com/CaicoSantos/Agente-de-NOC)
 
 ## O que ele faz
 
-- Recebe alertas de incidentes por requisição HTTP (webhook)
-- Classifica a severidade do incidente, de P1 (crítico) a P4 (baixo), com o Google Gemini
-- Indica a causa provável e sugere o próximo passo da tratativa
-- Salva o incidente classificado no Supabase, na tabela `public.incidentes`
-- Envia notificação formatada para a equipe no Telegram
+- Recebe alertas de incidentes por requisição POST
+- Consulta os últimos 5 incidentes no Supabase antes de classificar
+- Classifica a severidade em **P1, P2, P3 ou P4**
+- Indica a causa provável do incidente
+- Sugere o próximo passo para a equipe de NOC
+- Salva o incidente classificado no Supabase
+- Envia a notificação formatada para o Telegram
 
-> Status: fluxo funcionando de ponta a ponta. Alertas de teste (INC-031 e INC-032) foram recebidos, classificados pela IA, salvos no banco e notificados no Telegram com sucesso.
+> Status: fluxo funcionando de ponta a ponta, com consulta ao histórico. Validado em 20/12/2026 com alerta de latência de 280ms e perda de pacotes de 15%, classificado como P1, salvo e notificado no Telegram.
 
 ## Como funciona
 
+1. **Webhook (POST, `aiops-alerta`)** — o alerta chega no n8n pela rota `aiops-alerta`.
+2. **Supabase (Get many rows)** — busca os últimos 5 incidentes da tabela `public.incidentes`.
+3. **Code in JavaScript** — junta o alerta novo com o histórico em um único item.
+4. **Basic LLM Chain + Google Gemini Chat Model** — a IA analisa o alerta com o contexto do histórico e devolve a severidade (P1 a P4), a causa provável e o próximo passo.
+5. **Supabase (Create a row)** — o incidente classificado é salvo na tabela `public.incidentes`.
+6. **Telegram (Send Message)** — a equipe recebe o aviso formatado, com Parse Mode em **HTML**.
+
 ```text
-Alerta (POST) → Webhook no n8n → Google Gemini classifica
-              → Supabase salva o incidente → Telegram avisa a equipe
+Alerta -> Webhook POST aiops-alerta (n8n)
+       -> Supabase Get many rows (últimos 5 incidentes)
+       -> Code in JavaScript (alerta + histórico)
+       -> Basic LLM Chain + Google Gemini
+       -> Supabase · public.incidentes
+       -> Telegram (Parse Mode HTML)
 ```
 
-1. **Webhook** — recebe o alerta por requisição POST no caminho `aiops-alerta`.
-2. **Basic LLM Chain + Google Gemini Chat Model** — analisa o alerta e responde com a classificação estruturada: severidade, causa provável e próximo passo.
-3. **Supabase (Create a row)** — grava o incidente na tabela `public.incidentes`.
-4. **Telegram (Send a text message)** — envia o aviso formatado em HTML para a equipe.
+## Prints
+
+Print real do workflow executado com sucesso, com todos os nós verdes e a notificação do Telegram.
+
+### Workflow AIOps no n8n
+
+![Workflow AIOps no n8n](images/workflow-aiops.png)
+
+### Notificação no Telegram
+
+![Notificação no Telegram](images/telegram.png)
+
+### Tabela incidentes no Supabase
+
+![Tabela incidentes no Supabase](images/tabela-incidentes.png)
+
+> Antes de tirar cada print, confira que não aparece nenhuma chave de API, token, senha ou credencial na tela.
+
+## Base de incidentes e resultados
+
+O agente trabalha sobre a base histórica de incidentes do NOC importada para a tabela `public.incidentes`, no Supabase:
+
+| Indicador | Valor |
+| --- | ---: |
+| Incidentes na base | 30 |
+| Período / registros | INC-001 a INC-030 |
+| MTTR | 2,07 horas |
+| Dentro do SLA | 96,2% |
+
+Dos 30 incidentes, 26 foram resolvidos e 25 deles ficaram dentro do SLA. Essa base é a referência usada para testar a classificação do agente.
+
+### Testes validados
+
+| Teste | Resultado |
+| --- | --- |
+| INC-031 | Recebido, classificado, salvo e notificado |
+| INC-032 | Recebido, classificado, salvo e notificado |
+| INC-033 | Recebido, classificado, salvo e notificado |
+
+No teste do INC-031, as tags HTML da mensagem apareceram como texto no Telegram. O ajuste foi definir o **Parse Mode como HTML** nas configurações adicionais do nó do Telegram — depois disso, a notificação passou a chegar formatada.
 
 ## Stack
 
 | Tecnologia | Uso no projeto |
 | --- | --- |
-| n8n | Orquestração do workflow e integração entre os serviços |
+| n8n | Orquestração do workflow, a partir do webhook `aiops-alerta` |
 | Google Gemini | Classificação de severidade, causa provável e próximo passo |
-| Supabase | Banco de dados PostgreSQL onde os incidentes são salvos |
-| SQL | Criação e ajuste da tabela e das permissões de acesso |
-| Webhook / APIs REST | Recebimento dos alertas e comunicação entre os nós |
-| Telegram API | Notificação da equipe sobre novos incidentes |
-| JSON | Formato dos alertas e da resposta estruturada da IA |
+| Supabase | Banco de dados PostgreSQL, tabela `public.incidentes` |
+| Telegram | Notificação dos incidentes para a equipe, com Parse Mode HTML |
+| APIs REST e JSON | Entrada do alerta e saída estruturada da IA |
 
-## Base de incidentes
+## Estrutura do banco de dados
 
-A tabela `public.incidentes` foi povoada inicialmente com 30 incidentes reais de operação (INC-001 a INC-030), importados de uma planilha de controle. Essa base histórica é o que permite, na próxima etapa do projeto, o agente consultar incidentes anteriores parecidos antes de sugerir a causa e o próximo passo de um alerta novo.
-
-A visualização desses dados fica no projeto irmão, o [Painel de Incidentes NOC](https://github.com/CaicoSantos/painel-noc-caico), publicado em [caicosantos.github.io/painel-noc-caico](https://caicosantos.github.io/painel-noc-caico/), com KPIs, gráficos por severidade e categoria e tabela com busca e filtros.
+Tabela `public.incidentes`, no Supabase. Além dos campos do controle de incidentes (ticket, datas, severidade, categoria, status e responsável), a tabela tem a coluna `proximo_passo`, preenchida pela classificação da IA junto com a severidade e a causa provável.
 
 ## Como rodar
 
 ### Pré-requisitos
 
 - Conta no n8n (Cloud ou self-hosted)
-- Conta no Supabase, com um projeto criado
+- Conta no Supabase, com a tabela `public.incidentes` criada
 - Chave de API do Google Gemini, criada no Google AI Studio
-- Bot do Telegram criado com o BotFather e o ID do chat que receberá os avisos
+- Bot do Telegram e o chat de destino das notificações
 
 ### Passo a passo
 
-1. Crie a tabela `incidentes` no Supabase, com os campos do incidente (ticket, início, severidade, ativo/serviço, categoria, status, responsável, causa provável e próximo passo).
-2. Importe o arquivo `agente-de-noc (1).json` deste repositório no n8n.
+1. Crie a tabela `incidentes` no Supabase, incluindo a coluna `proximo_passo`.
+2. Importe o JSON do workflow **Agente NOC com IA** no n8n.
 3. Crie as credenciais no n8n:
    - **Google Gemini** — para o nó Google Gemini Chat Model
-   - **Supabase** — para gravar na tabela `incidentes`
-   - **Telegram** — com o token do bot
-4. Ative o workflow e envie um alerta de teste por POST para a URL do webhook `aiops-alerta`.
-5. Confira o registro criado no Table Editor do Supabase e a notificação recebida no Telegram.
+   - **Supabase** — use a chave secreta (Secret key) do projeto
+   - **Telegram** — token do bot que vai enviar os avisos
+4. Confira o webhook: método **POST** e path **`aiops-alerta`**.
+5. No nó do Telegram, defina o **Parse Mode como HTML** nas configurações adicionais.
+6. Ative o workflow e envie um alerta de teste em POST para o webhook. Confira a linha criada no Supabase e a mensagem no Telegram.
 
-> Nunca versione chaves de API, tokens ou senhas no repositório. As credenciais ficam salvas apenas dentro do n8n.
+> [!WARNING]
+> Nunca suba chaves de API, tokens ou senhas para o GitHub. Exporte o workflow sem credenciais e configure cada chave direto na sua instância do n8n.
+
+## Projeto relacionado: Painel de Incidentes NOC
+
+O **Painel de Incidentes NOC** é um projeto **separado** deste agente. O agente é o fluxo de automação no n8n que classifica e registra os incidentes; o painel é a página que visualiza os KPIs e a tabela dessa mesma base. Cada um tem o seu próprio repositório:
+
+- **Este projeto — Agente de NOC:** [github.com/CaicoSantos/Agente-de-NOC](https://github.com/CaicoSantos/Agente-de-NOC)
+- **Painel no ar:** [caicosantos.github.io/painel-noc-caico](https://caicosantos.github.io/painel-noc-caico/)
+- **Repositório do painel:** [github.com/CaicoSantos/painel-noc-caico](https://github.com/CaicoSantos/painel-noc-caico)
 
 ## Desafios encontrados e aprendizados
 
-- **Formatação no Telegram** — as tags HTML apareciam como texto literal na mensagem; a correção foi definir o Parse Mode como HTML nos campos adicionais do nó do Telegram.
-- **Coluna faltando no banco** — o campo `proximo_passo` precisou ser criado via SQL na tabela `incidentes` antes de o mapeamento funcionar.
-- **Permissões no Supabase** — a gravação exigiu ajuste de permissões e uso da chave adequada do projeto, em vez da chave pública.
-- **Saída estruturada da IA** — o prompt foi desenhado para a IA responder em formato previsível, permitindo mapear cada campo direto para a coluna certa da tabela.
+- **Formatação no Telegram** — as tags `<b>` apareciam como texto na mensagem. A correção foi ativar o Parse Mode HTML no nó do Telegram.
+- **Permissão no Supabase** — a gravação na tabela `incidentes` exigiu o mesmo ajuste feito no projeto de vagas: uso da Secret key e permissões liberadas na tabela.
+- **Classificação consistente** — a IA precisa devolver sempre severidade, causa provável e próximo passo no mesmo formato, para o registro salvar completo no Supabase.
 
-## Próximos passos
+## Estrutura sugerida do repositório
 
-- Fazer o agente consultar os incidentes antigos no Supabase antes de classificar um alerta novo, usando o histórico para sugerir causa e próximo passo com mais precisão
-- Adicionar imagens do workflow, da notificação no Telegram e da tabela de incidentes a este README
-- Tratar erros e reenvios no webhook, para nenhum alerta se perder
+```text
+Agente-de-NOC/
+├── README.md
+├── images/
+│   ├── workflow-aiops.png        # print do workflow AIOps no n8n
+│   ├── telegram.png              # print da notificação no Telegram
+│   └── tabela-incidentes.png     # print da tabela incidentes no Supabase
+├── workflow/
+│   └── agente-noc-aiops.json     # workflow do n8n exportado, sem credenciais
+└── sql/
+    └── create-table-incidentes.sql  # criação da tabela incidentes no Supabase
+```
 
-## Autor
+## Sobre o autor
 
-Caico Santos — desenvolvedor júnior em transição para automação e IA aplicada.
+Sou o **Caico Santos**, analista de redes focado em monitoramento e NOC, com Zabbix, Grafana e Linux. Estou em transição de carreira para IA e automação, aprendendo n8n, Supabase, SQL, Python e IA generativa aplicada — e este agente AIOps é um dos meus projetos de portfólio nessa jornada.
 
-- GitHub: [github.com/CaicoSantos](https://github.com/CaicoSantos)
+- GitHub: [CaicoSantos](https://github.com/CaicoSantos)
 - LinkedIn: [linkedin.com/in/caíco-santos](https://linkedin.com/in/caíco-santos/)
